@@ -47,3 +47,5 @@ _deploy_stage/
 # test-fixture plugin build outputs (tools/official-probe)
 tools/**/bin/
 tools/**/obj/
+
+.local/
