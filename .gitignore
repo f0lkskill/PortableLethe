@@ -21,6 +21,9 @@ server/
 # clean-install test stash (the user's previous framework state, moved out of the game dir)
 _gamestate/
 
+# local dev instance: frontend previews, sparse checkouts, screenshots
+.local/
+
 # logs
 *.log
 
