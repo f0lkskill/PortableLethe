@@ -6,7 +6,7 @@
 
 简体中文 · [English](README.en.md)
 
-[![框架版本](https://img.shields.io/badge/version-v0.1.12-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
+[![框架版本](https://img.shields.io/badge/version-v0.1.15-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-blue)
 
 </div>
@@ -38,11 +38,11 @@ Limbus Company 是强制联网的在线游戏。正常的Lethe私服的做法是
 Limbus Company\
   LimbusCompany.exe          ← 原有
   winhttp.dll                ← 启动器（我们的 Doorstop fork）
+  icon.ico                   ← 启动页 / 设置页的项目图标
   doorstop_config.ini
   dotnet\                    ← BepInEx 宿主用的 CoreCLR
   BepInEx\                   ← core / unity-libs / config / patchers / plugins
   PortableLethe\             ← 运行时目录（设置、日志、服务端、静态数据）
-  PortableLethe\official\    ← 官服模组目录（默认空；放了 .dll 才会多出「官服 + 模组」卡片）
 ```
 
 首次以私服模式启动会**多花 4–6 分钟**：BepInEx 正在为这个 Unity 版本生成 interop 程序集，同时还要下载服务端预编译包与 .NET 运行时。
@@ -51,19 +51,15 @@ Limbus Company\
 
 ![启动页](docs/pic/zh.png)
 
-启动时会出现一个选择面板，选「原版进入」、选「私服模式」，或者（往 `PortableLethe\official\`
-放了模组之后）选「官服 + 模组」。
+启动时会出现一个选择面板，选「原版进入」或「私服模式」。
 
-| | 选「原版进入」 | 选「官服 + 模组」 | 选「私服模式」 |
-|---|---|---|---|
-| 加载 BepInEx | ❌ 完全不加载 | ✅（只读 `PortableLethe\official\`） | ✅（只读 `BepInEx\plugins\`） |
-| 联网 | 与官服一致 | 与官服一致 | 只连本机（可完全断网） |
-| 存档 | 官服云端 | 官服云端 | 本机 SQLite（`PortableLethe\data\`） |
-| 需要的模组 | 无 | 你自己放进 `PortableLethe\official\` 的 | Lethe 等自动同步 |
-| 账号 | 官方账号 | 官方账号 | 单用户、无鉴权、无注册 |
-
-> 「官服 + 模组」这张卡片**只在你往 `PortableLethe\official\` 里放了 .dll 之后才出现**——
-> 不玩官服模组的用户看到的仍然是原来的两张卡片。
+| | 选「原版进入」 | 选「私服模式」 |
+|---|---|---|
+| 加载 BepInEx | ❌ 完全不加载 | ✅（只读 `BepInEx\plugins\`） |
+| 联网 | 与官服一致 | 只连本机（可完全断网） |
+| 存档 | 官服云端 | 本机 SQLite（`PortableLethe\data\`） |
+| 需要的模组 | 无 | Lethe 等自动同步 |
+| 账号 | 官方账号 | 单用户、无鉴权、无注册 |
 
 ### 存档面板（改存档不用进游戏）
 
@@ -91,7 +87,7 @@ Limbus Company\
 - **缺少资源时**（`AssetFetchMode`，默认 `cdn`）——`cdn` 缺件时回源官方 CDN；`local` 只认硬盘缓存，缺了就报错，**绝不联网**。
 - **其它外网请求**（`BlockUnknownHosts`，默认 `true`）——阻断「服务器清单 / API / 资源」三类之外的所有外网请求；排查问题时改 `false`。
 - **资源清单来源**（`AssetCatalogSource`，默认 `cdn`）——`cdn` 用官方 CDN 那份，与官服行为一致；`bundled` 用游戏安装目录里那份，只适合离线，否则会凭空算出几百 MB 的"内容更新"。
-- **模组更新策略**（`ModPolicy.<文件名>`，默认 `auto`）——点进去可以逐个模组选：`auto` 跟随更新 / `hold` 冻结在当前版本 / `untracked` 框架完全不碰；`Lethe.dll` 是必需模组，不允许 `untracked`。
+- **模组更新策略**（`ModPolicy.<文件名>`，默认 `auto`）——在「设置 → 模组」里三行逐项切换：`auto` 跟随更新 / `hold` 冻结在当前版本 / `untracked` 框架完全不碰；`Lethe.dll` 是必需模组，不允许 `untracked`。策略随设置页「保存 / 取消」一起生效。
 - **服务端自动更新**（`ServerUpdateMode`，默认 `on`）——只升不降；`off` 完全不联网，只用已装版本。
 - **启动器自动检查更新**（`FrameworkUpdateMode`，默认 `on`）——`off` 时启动不联网，但仍可在设置里手动点「检查更新」。
 - **语言 / Language**（`Language`，默认 `auto`）——跟随系统 / `简体中文` / `English` / 你自己放进 `PortableLethe\i18n\` 的语言标签（该目录下的 `README.md` 有键名清单）。
@@ -102,7 +98,7 @@ Limbus Company\
 
 ## 安装模组
 
-模组分三类，放错地方就不会生效。
+模组分两类，放错地方就不会生效。
 
 **私服模组（客户端插件）**——和普通 BepInEx 私服一样，丢进：
 
@@ -115,18 +111,6 @@ Limbus Company\BepInEx\plugins\
 - `Lethe.dll` 是必需模组，只能选 `auto` / `hold`；`RequiredMods` 里的文件缺失时框架会拒绝启动，不会把你丢进一个登不上的游戏。
 - 这个目录里的 `PortableLethe.Redirect.dll` 是框架自己的请求改写插件，**别删**。
 
-**官服模组（只给原版客户端用的插件）**——单独一个目录，私服永远不读它：
-
-```
-Limbus Company\PortableLethe\official\
-    YourMod.dll
-```
-
-- 只在启动页选「**官服 + 模组**」时生效：加载 BepInEx、只扫描这个目录、不启动私服、不改写请求、不碰存档。
-- 目录里有 .dll 才会在启动页出现那张卡片；把 dll 删掉就恢复成两张卡。
-- 这里的模组框架**不追踪、不更新、不删除**，`BepInEx\plugins\` 里的私服模组（`Lethe.dll`、`PortableLethe.Redirect.dll`）也不会被带进官服。
-- 和所有 BepInEx 模组一样，配置写在 `BepInEx\config\`（两个模式共用）。
-
 **服务端模组（DLL 插件）**——丢进：
 
 ```
@@ -137,7 +121,7 @@ Limbus Company\PortableLethe\server\plugins\
 ```
 
 - 宿主递归扫描**所有** `*.dll`，把其中实现 `OpenLethe.Plugins.IPlugin` 的类型都实例化；**不需要清单文件**，一个 dll 里可以有多个插件。
-- 停用：在该子目录里放一个 `{"enabled": false}`，或把 dll 改名成 `*.dll.disabled`。
+- 停用：在该子目录里放一个 `plugin.json`，内容写 `{"enabled": false}`，或把 dll 改名成 `*.dll.disabled`。
 
 示例：[limto-schemacraft](https://github.com/HZBHZB1234/limto-schemacraft)
 [LimtoChess-CheatMenu](https://github.com/EpxilomDelta/LimtoChess-CheatMenu)
@@ -152,13 +136,16 @@ cd doorstop && build_mingw.bat
 cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
 
 :: 服务端包 / 框架包
-powershell -File packaging\build-server.ps1 -Version 0.1.13
-powershell -File packaging\build-pack.ps1  -Version 0.1.12
+powershell -File packaging\build-server.ps1 -Version 0.1.16
+powershell -File packaging\build-pack.ps1  -Version 0.1.15
+
+:: 社区版（两文件，发给 Lethe 社区）：BepInEx\patchers + BepInEx\plugins 各一个 DLL
+powershell -File packaging\build-community.ps1 -Version 0.1.14
 
 :: 一键发布（两仓各自版本号不同，用 -Version / -PackVersion 区分）
-powershell -File packaging\release.ps1 -Version 0.1.13 -PackVersion 0.1.12 ^
-    -ServerNotesFile packaging\notes\server-0.1.13.md ^
-    -PackNotesFile packaging\notes\framework-0.1.12.md -SkipInterop
+powershell -File packaging\release.ps1 -Version 0.1.16 -PackVersion 0.1.15 ^
+    -ServerNotesFile packaging\notes\server-0.1.16.md ^
+    -PackNotesFile packaging\notes\framework-0.1.15.md -SkipServer -SkipInterop
 ```
 
 | 部分 | 位置 | 作用 |
@@ -169,6 +156,26 @@ powershell -File packaging\release.ps1 -Version 0.1.13 -PackVersion 0.1.12 ^
 | 预加载挂钩 | `core/PortableLethe.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（新模组当次生效） |
 | 请求改写 | `plugins/redirect` | 改写游戏发出的 HTTP 请求（服务器清单 / API / 资源都指向本机）；游戏内 Ctrl+9 打开面板 |
 | 打包 / 测试 | `packaging/` `tools/` | 出包、发布；端到端与自更新真机验证脚本 |
+
+### 社区版（第二种发行形态）
+
+给 Lethe 社区发的版本**不是**这个框架包，而是两个文件：
+
+```
+BepInEx\patchers\PortableLethe.Patcher.dll    ← Core 源码编进同一程序集
+BepInEx\plugins\PortableLethe.Redirect.dll
+```
+
+装进用户**已有的**标准 Lethe 私服客户端即可（不需要 `winhttp.dll`、启动页、自带 BepInEx 或 `dotnet\`），
+把请求改到本机私服，从而保留「能装服务端模组」的价值。它**没有官服启动路径**（发行物里没有宿主），
+也**不回源官方 CDN**：默认 `AssetFetchMode=private`，资源只走私服镜像，服务端不在该模式下启动时
+客户端会拒绝进游戏。
+
+- 构建：`powershell -File packaging\build-community.ps1 -Version 0.1.14`（`-p:Artifact=community` 是唯一的开关，
+  默认仍是 framework，行为不变）；出包前 `tools\audit-egress.ps1` 是**闸门**，红则不打包。
+- 设计与边界（含 Lethe 社区站逻辑的实测结论）：[`docs/10-社区版.md`](docs/10-社区版.md)
+- 自查：`pwsh -File tools\audit-egress.ps1`（二进制里所有 http 字面量必须命中白名单）。
+
 
 ## 许可与免责
 

@@ -4,7 +4,7 @@
 #
 # The pack contains ONLY the framework layer:
 #   winhttp.dll (our doorstop), icon.ico, doorstop_config.ini, dotnet/, BepInEx/{core,config,patchers,unity-libs},
-#   PortableLethe/{launcher.json, i18n, host}
+#   PortableLethe/{i18n, host} and, with -MappingSeed, the mapping tools and progress UI
 #
 # Deliberately excluded (fetched/generated at runtime):
 #   server packages, mods (BepInEx/plugins), static data, .NET runtime for the server,
@@ -17,6 +17,9 @@ param(
     [string]$Version = "0.1.0",
     [string]$DoorstopDll,
     [string]$PatcherDir,
+    [string]$ShimDll,
+    [string]$InteropDll,
+    [string]$MappingSeed,
     # release notes text embedded in the published manifest (the update window shows it);
     # defaults to packaging\notes\framework-<version>.md when that file exists
     [string]$NotesFile
@@ -35,6 +38,8 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $OutDir) { $OutDir = Join-Path $here "out" }
 if (-not $DoorstopDll) { $DoorstopDll = Join-Path $here "..\doorstop\build\windows\x64\release\winhttp.dll" }
 if (-not $PatcherDir) { $PatcherDir = Join-Path $here "..\core" }
+if (-not $ShimDll) { $ShimDll = Join-Path $here "..\core\PortableLethe.Shim\bin\Release\net6.0\PortableLethe.Shim.dll" }
+if (-not $InteropDll) { $InteropDll = Join-Path $here "out\Il2CppInterop.Runtime.dll" }
 if (-not $NotesFile) {
     $guess = Join-Path $here "notes\framework-$Version.md"
     if (Test-Path $guess) { $NotesFile = $guess }
@@ -86,6 +91,12 @@ $redirectDll = Join-Path $here "..\plugins\redirect\bin\Release\net6.0\PortableL
 if (-not (Test-Path $redirectDll)) {
     throw "redirect plugin not built: $redirectDll (dotnet build plugins\redirect -c Release; needs BepInEx\interop from a first game run)"
 }
+if (-not (Test-Path $ShimDll)) {
+    throw "metadata shim not built: $ShimDll (dotnet build core\PortableLethe.Shim -c Release)"
+}
+if (-not (Test-Path $InteropDll)) {
+    throw "Il2CppInterop.Runtime with export resolution not found: $InteropDll (build HZBHZB1234/Il2CppInterop limbusprivate-unity6 and copy it to packaging\out)"
+}
 
 $staging = Join-Path $OutDir "staging"
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
@@ -93,8 +104,8 @@ New-Item -ItemType Directory -Force -Path $staging | Out-Null
 
 # 1. doorstop
 Copy-Item $DoorstopDll (Join-Path $staging "winhttp.dll") -Force
-# 1b. project icon: the start page and the settings dialog draw it in the header
-#     (limbus_draw.c loads it next to the DLL) and use it as the window icon.
+# 1b. project icon: the start page and the settings view draw it in the header
+#     (limbus_draw.c loads it from next to the DLL) and use it as the window icon.
 $iconSrc = Join-Path $here "..\icon\icon.ico"
 if (Test-Path $iconSrc) {
     Copy-Item $iconSrc (Join-Path $staging "icon.ico") -Force
@@ -103,10 +114,32 @@ if (Test-Path $iconSrc) {
 }
 
 # 2. BepInEx framework (no plugins, no generated interop, no caches)
-Copy-Tree (Join-Path $GameDir "BepInEx\core") (Join-Path $staging "BepInEx\core")
+#    Exclude any LCTA/Zylarnex shim and the old interop from the game dir;
+#    the PortableLethe shim and our export-aware interop are copied in below.
+Copy-Tree (Join-Path $GameDir "BepInEx\core") (Join-Path $staging "BepInEx\core") @(
+    "LctaBoot.dll", "LctaBoot.pdb", "LctaBoot.deps.json",
+    "PortableLethe.Shim.dll", "PortableLethe.Shim.pdb",
+    "Il2CppInterop.Runtime.dll"
+)
+Copy-Item $ShimDll (Join-Path $staging "BepInEx\core\PortableLethe.Shim.dll") -Force
+Copy-Item $InteropDll (Join-Path $staging "BepInEx\core\Il2CppInterop.Runtime.dll") -Force
 # only the core config ships: plugin configs (Lethe.cfg etc.) are created/updated at runtime
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\config") | Out-Null
 Copy-Item (Join-Path $GameDir "BepInEx\config\BepInEx.cfg") (Join-Path $staging "BepInEx\config\BepInEx.cfg") -Force
+# BepInEx must read the metadata artifact healed by PortableLethe.Shim.
+$bepCfg = Join-Path $staging "BepInEx\config\BepInEx.cfg"
+$bepText = Get-Content $bepCfg -Raw -Encoding UTF8
+if ($bepText -notmatch "(?m)^GlobalMetadataPath\s*=") {
+    throw "BepInEx.cfg has no GlobalMetadataPath key: $bepCfg"
+}
+$bepText = [regex]::Replace($bepText, "(?m)^GlobalMetadataPath\s*=.*$",
+    "GlobalMetadataPath = {BepInEx}/decrypted-metadata.dat")
+# A developer machine can have a manually installed map. Do not ship its
+# regex or managed interop directory in a normal clean package.
+$bepText = [regex]::Replace($bepText, '(?m)^UnhollowerDeobfuscationRegex[ \t]*=[^\r\n]*', 'UnhollowerDeobfuscationRegex =')
+$bepText = [regex]::Replace($bepText, '(?m)^IL2CPPInteropAssembliesPath[ \t]*=[^\r\n]*', 'IL2CPPInteropAssembliesPath = {BepInEx}')
+$bepText = [regex]::Replace($bepText, '(?m)^UpdateInteropAssemblies[ \t]*=[^\r\n]*', 'UpdateInteropAssemblies = true')
+Write-Utf8NoBom $bepCfg $bepText
 if (Test-Path (Join-Path $GameDir "BepInEx\unity-libs")) {
     Copy-Tree (Join-Path $GameDir "BepInEx\unity-libs") (Join-Path $staging "BepInEx\unity-libs")
 }
@@ -141,72 +174,28 @@ Copy-Tree (Join-Path $GameDir "dotnet") (Join-Path $staging "dotnet")
 # 5. framework settings (launcher.json is created on first run if absent)
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe") | Out-Null
 
+# Experimental isolated interop. Only enabled for a dedicated staging build.
+if ($MappingSeed) {
+    $progressDir = Join-Path $here "..\core\PortableLethe.Progress"
+    & (Join-Path $progressDir "build.ps1")
+    Copy-Item -LiteralPath (Join-Path $progressDir "bin\PortableLethe.Progress.exe") -Destination (Join-Path $staging "PortableLethe")
+    $worker = Join-Path $here "..\core\PortableLethe.Mapping.Worker"
+    & dotnet build $worker -c Release "-p:BepCore=$GameDir\BepInEx\core" --nologo -v q
+    if ($LASTEXITCODE) { throw 'Mapping worker build failed' }
+    & (Join-Path $worker 'build-host.ps1')
+    & (Join-Path $here "stage-mapping.ps1") -Stage $staging -Seed $MappingSeed -WorkerDir (Join-Path $worker 'bin\Release\net6.0')
+}
+
 # 5b. translation override format (the built-in tables live inside winhttp.dll)
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe\i18n") | Out-Null
 Copy-Item (Join-Path $here "i18n-README.md") (Join-Path $staging "PortableLethe\i18n\README.md") -Force
-
-# 5c. official-client plugin directory: empty by default, so the start page keeps its two cards.
-#     The start page only offers "official + mods" once this folder holds a dll; the README is
-#     what tells a player how to opt in without reading the wiki.
-New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe\official") | Out-Null
-$officialReadme = @"
-PortableLethe - 官服模组目录 / official-client mods
-=================================================
-
-【中文】
-这里放"只给官服（原版）用"的 BepInEx 模组。放进来以后，启动页会多出一张
-「官服 + 模组」的卡片：
-
-  * 选了它：加载 BepInEx，但只扫描本目录；不会启动私服、不会把请求改写到本机。
-  * 没选它（或本目录没有 .dll）：启动页保持原样，只有「原版进入 / 私服模式」两张卡片。
-  * 私服模式永远不读本目录；这里的模组也不会被框架下载、更新或删除，完全由你自己管理。
-
-怎么用：
-  1. 把模组的 .dll 直接放到本目录（BepInEx 不递归扫描子目录；模组自己的私有依赖
-     可以放子目录，依赖解析会去找）。
-  2. 从 Steam 启动，启动页选「官服 + 模组」。
-  3. 模组的 .cfg 和其它 BepInEx 模组一样生成在 BepInEx\config\。
-
-注意：
-  * 这里的模组与 BepInEx\plugins\（私服模组，含 Lethe.dll、PortableLethe.Redirect.dll）互不相通。
-  * 官服 + 模组模式不会弹存档面板热键（Ctrl+9），也没有本机服务端。
-  * 官方客户端本身可能不允许第三方模组，风险自负；不想用了把 .dll 删掉即可，
-    启动页那张卡片会自动消失。
-
-【English】
-Put BepInEx mods that are meant for the OFFICIAL client in this folder. As soon as it
-holds a .dll, the start page grows a third card, "Official + mods":
-
-  * Choose it: BepInEx loads, but only this folder is scanned - no local server is
-    started and no request is rewritten.
-  * Do not choose it (or leave this folder empty): the start page keeps its usual two
-    cards and nothing changes.
-  * A private-server launch never reads this folder. The framework never downloads,
-    updates or deletes anything here - these mods are yours to manage.
-
-How to use:
-  1. Drop the mod .dll directly into this folder (BepInEx does not scan subdirectories;
-     a mod's own private dependencies may live in subdirectories - dependency resolution
-     does look there).
-  2. Start the game from Steam and pick "Official + mods".
-  3. Mod configs land in BepInEx\config\, like any other BepInEx mod.
-
-Caveats:
-  * This folder and BepInEx\plugins\ (the private-server mods, including Lethe.dll and
-    PortableLethe.Redirect.dll) never mix.
-  * The dashboard hotkey (Ctrl+9) is not installed on an official launch, and there is no
-    local server.
-  * The official client may not permit third-party mods; use at your own risk. Delete the
-    .dll and the card disappears again.
-"@
-Write-Utf8NoBom (Join-Path $staging "PortableLethe\official\README.txt") ($officialReadme -replace "`r`n", "`n")
 
 # 6. doorstop config: inject BepInEx's IL2CPP entrypoint through our CoreCLR
 $doorstopIni = @"
 # Managed by PortableLethe. Do not edit by hand; use the start page settings.
 [General]
 enabled = true
-target_assembly = BepInEx\core\BepInEx.Unity.IL2CPP.dll
+target_assembly = BepInEx\core\PortableLethe.Shim.dll
 redirect_output_log = false
 boot_config_override =
 ignore_disable_switch = false
@@ -223,8 +212,9 @@ corlib_dir = dotnet
 "@
 $doorstopIni | Set-Content -Path (Join-Path $staging "doorstop_config.ini") -Encoding UTF8
 
-# 7. licenses / notices
+# 7. licenses / notices / quick-start readme
 Copy-Item (Join-Path $here "..\THIRD-PARTY-NOTICES.md") (Join-Path $staging "THIRD-PARTY-NOTICES.md") -Force
+Copy-Item (Join-Path $here "package-README.md") (Join-Path $staging "README.md") -Force
 
 # 8. manifest for the framework itself.
 #

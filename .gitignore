@@ -21,9 +21,6 @@ server/
 # clean-install test stash (the user's previous framework state, moved out of the game dir)
 _gamestate/
 
-# local dev instance: frontend previews, sparse checkouts, screenshots
-.local/
-
 # logs
 *.log
 
@@ -47,8 +44,9 @@ _deploy_backup/
 # staged publish output waiting to be copied into the game directory
 _deploy_stage/
 
-# test-fixture plugin build outputs (tools/official-probe)
+# test-fixture plugin build outputs
 tools/**/bin/
 tools/**/obj/
 
-.local/
+# private notes that are deliberately kept out of the public docs
+_private/
